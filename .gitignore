@@ -1,0 +1,22 @@
+# Local SDK references, builds and personal diagnostic captures
+/.reference/
+/build/
+/dist/
+/README.local.md
+/*.png
+/*.jpg
+/*.jpeg
+/*.zip
+*.tmp
+*.log
+*.ini
+*.pdb
+*.exe
+!/CorePair.exe
+*.user
+.vs/
+.vscode/
+bin/
+obj/
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,73 @@
+{
+  "name": "CorePair",
+  "description": "Заряд беспроводных устройств, процессор, видеокарта, память, сеть и диски. Наведите курсор на показатель, чтобы увидеть подробности.",
+  "icon": "E9D9",
+  "kind": "draw",
+  "run": [
+    "CorePair.exe"
+  ],
+  "files": [
+    "CorePair.exe"
+  ],
+  "offers": {
+    "settings": true,
+    "shortcuts": false,
+    "scroll": false,
+    "show": true,
+    "position": true,
+    "lock": true,
+    "hover": false,
+    "click": true,
+    "network": false
+  },
+  "widgets": [
+    {
+      "key": "cpu",
+      "name": "CPU · загрузка и температура",
+      "glyph": "E950",
+      "setting": "ShowCpu"
+    },
+    {
+      "key": "gpu",
+      "name": "GPU · загрузка и температура",
+      "glyph": "E7F4",
+      "setting": "ShowGpu"
+    },
+    {
+      "key": "ram",
+      "name": "ОЗУ · загрузка и объём",
+      "glyph": "E964",
+      "setting": "ShowRam"
+    },
+    {
+      "key": "net",
+      "name": "Сеть · приём и отдача",
+      "glyph": "E968",
+      "setting": "ShowNet"
+    },
+    {
+      "key": "disks",
+      "name": "Диски · выбранные тома",
+      "glyph": "EDA2",
+      "setting": "ShowDisks"
+    },
+    {
+      "key": "wireless",
+      "name": "Устройства · заряд батарей",
+      "glyph": "EBA0",
+      "setting": "ShowWireless"
+    }
+  ],
+  "settings": [
+    {
+      "kind": "cycle",
+      "key": "OpenEditor",
+      "name": "Оформление",
+      "glyph": "E790",
+      "values": [0, 1, 2, 3, 4, 5, 6],
+      "names": ["Открыть редактор", "CPU · Процессор", "GPU · Видеокарта", "ОЗУ · Память", "Сеть · Скорость", "Диски · Тома и RAID", "Устройства · Заряд"],
+      "default": 0
+    }
+  ],
+  "note": "В «Оформлении» выберите редактор или нужную вкладку. Показ на панели меняется в разделе «Виджеты»."
+}
