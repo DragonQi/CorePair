@@ -293,9 +293,12 @@ namespace CorePair
             return false;
         }
         private Popup popup;
+        private readonly WirelessLayout wireless;
 
-        public Hover(Func<Settings> state,Collector sensors,Func<int> host,Func<bool> day,Action redraw=null)
+        public Hover(Func<Settings> state,Collector sensors,Func<int> host,Func<bool> day,Action redraw=null,
+                     WirelessLayout wireless=null)
         {
+            this.wireless=wireless;
             this.redraw=redraw;
             snapshot=state; this.sensors=sensors; this.host=host; this.day=day;
             thread=new Thread(Run){Name="CorePair hover",IsBackground=true};
@@ -377,6 +380,7 @@ namespace CorePair
             }
             if(t.Id==Devices.Wireless)
             {
+                if(wireless!=null) t.Bounds=wireless.Content(t.Bounds,t.Scale);
                 SelectDevice(t,cfg.PanelDevices(data.Batteries),point.X);
                 if(t.Device==null) {Hide();return;}
             }

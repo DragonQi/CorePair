@@ -37,6 +37,27 @@ namespace CorePair
             int x=Coordinate(key,"WidgetFreeX");
             return side==4 ? (x<0 ? -1-x : x) : side==0 ? Coordinate(key,"TaskbarOffset") : 0;
         }
+
+        // Only a hand-placed, single row on the primary taskbar has the
+        // absolute positions needed to recognise an obsolete device span.
+        internal bool DeviceRow(TaskbarOrder.Slot[] row,float scale,out bool right)
+        {
+            right=false;
+            if(row.Length<2 || OrderHint!="" || !row.Select(s=>s.Key).SequenceEqual(
+                Order.Where(k=>ForWidget(k)!=Metrics.None))) return false;
+            right=Anchor(row[0].Key)==0;
+            long? origin=null;
+            foreach(var s in row)
+            {
+                if(Coordinate(s.Key,"WidgetLeft")!=4 || Coordinate(s.Key,"WidgetDock")!=0 ||
+                   Anchor(s.Key)!=(right?0:1) || Raw(Place+s.Key+".WidgetFreeX")=="") return false;
+                long offset=(long)Math.Round(Distance(s.Key)*(double)scale);
+                long reference=right ? s.Right+offset : s.Left-offset;
+                if(origin.HasValue && Math.Abs(reference-origin.Value)>Math.Ceiling(2*scale)) return false;
+                origin=origin??reference;
+            }
+            return true;
+        }
         public string[] Order
         {
             get

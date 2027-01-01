@@ -86,6 +86,17 @@ namespace CorePair
             var cfg=new Settings(copy);
             var volumes=cfg.PanelVolumes(Storage.Read(new Volume[0]));
             var devices=cfg.PanelDevices(PanelBatteries.Read(cfg,pid));
+            int snap;
+            bool right;
+            var row=TaskbarOrder.Inspect(pid,out snap);
+            float scale=TaskbarOrder.Scale();
+            if(devices.Length>0 && cfg.DeviceRow(row,scale,out right))
+            {
+                var strip=row.Single(s=>s.Key=="wireless");
+                int gap=WirelessLayout.Hole(row,right,strip.Width,devices.Length,cfg.HiddenDevices,0,(int)Math.Ceiling(2*scale));
+                Console.WriteLine("Wireless: {0} px, {1} visible, recognised gap {2} px, snap {3} px.",
+                    strip.Width,devices.Length,gap,snap);
+            }
             int total=0;
             foreach(string k in TaskbarOrder.Visible(pid))
             {

@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using Slot=CorePair.TaskbarOrder.Slot;
 
 namespace CorePair
 {
@@ -164,7 +165,122 @@ namespace CorePair
             Check(panel.Draft.PanelDevices(items).Length==2 && panel.Draft.BatterySelected(items[0]) && !panel.Draft.BatterySelected(items[1]),"UI selection");
             SleepTests(cfg,test,now);
             BatteryPreview(cfg,test,now);
+            WirelessPlacement(items);
             Console.WriteLine("Wireless: status, history, stale/offline, selection, battery art, single highlight, cards and settings OK.");
+        }
+
+        private static void WirelessPlacement(BatteryDevice[] items)
+        {
+            var keys="net,disks,cpu,gpu,ram,wireless".Split(',');
+            int[] widths={142,375,94,94,104,89};
+            int[] distance={565,315,253,190,121,2};
+            Write("Schema=5\nWidgetOrder="+string.Join(",",keys)+"\nWidgetGap=4\nInterval=5000\n"+
+                string.Join("",Devices.Switches.Select(k=>k+"=1\n"))+
+                string.Join("",keys.Select((k,i)=>{
+                    var name="place.Sensors/corepair:"+k+".Widget";
+                    return name+"Left=4\n"+name+"Dock=0\n"+name+"FreeX="+unchecked((uint)(-1-distance[i]))+"\n";
+                })));
+            var settings=new Settings(Run);
+            var draft=settings.Copy();
+            draft.EditBattery(items[1],false,true,0);
+            settings.Apply(settings.Copy(),draft);
+            settings=new Settings(Run);
+            var two=items.Take(2).ToArray();
+            Check(settings.HiddenDevices==1 && settings.PanelDevices(two).Single()==two[0],"mouse without keyboard");
+            draft=settings.Copy();
+            draft.EditBattery(items[1],true,true,0);
+            foreach(float scale in new[]{1f,1.25f,1.5f,2f,3f})
+            {
+                var sample=new Sample{Batteries=two};
+                int height=(int)(48*scale);
+                using(var one=Renderer.Draw(settings,sample,height,scale,true,0,"wireless"))
+                using(var both=Renderer.Draw(draft,sample,height,scale,true,0,"wireless"))
+                    Check(both.Width==2*one.Width,"keyboard restores one device width");
+            }
+
+            // Recreate a clock-anchored row before and after the strip
+            // shrank from 178 to 89 px. No actual taskbar IPC in this test.
+            Func<int,int,Slot[]> panel=(w,hole)=>{
+                int x=3457;
+                var result=new Slot[keys.Length];
+                for(int i=keys.Length-1;i>=0;i--)
+                {
+                    int width=i==keys.Length-1?w:widths[i];
+                    result[i]=new Slot{Key=keys[i],Left=x-width,Right=x};
+                    x-=width+(i==keys.Length-1?hole:0);
+                }
+                return result;
+            };
+            var before=panel(89,89);
+            bool right;
+            Check(settings.DeviceRow(before,1.5f,out right) && right,"right origin");
+            Check(WirelessLayout.Hole(before,true,89,1,1,0,3)==89,"stale 2.4.1 gap");
+            Check(WirelessLayout.Hole(before,true,89,1,0,0,3)==0 &&
+                  WirelessLayout.Hole(before,false,89,1,1,0,3)==0 &&
+                  WirelessLayout.Hole(panel(89,46),true,89,1,1,0,3)==0 &&
+                  WirelessLayout.Hole(panel(89,178),true,89,1,1,0,3)==0 &&
+                  WirelessLayout.Hole(panel(89,178),true,89,1,2,0,3)==178 &&
+                  WirelessLayout.Hole(panel(89,123),true,89,1,1,123,3)==123,"manual gap, side, multiple devices, long label");
+            var left=before.Reverse().Select(s=>new Slot{Key=s.Key,Left=3500-s.Right,Right=3500-s.Left}).ToArray();
+            Check(WirelessLayout.Hole(left,false,89,1,1,89,3)==89,"left anchor");
+            var foreign=panel(89,89);
+            foreign[2].Key="";
+            Check(!settings.DeviceRow(foreign,1.5f,out right),"other add-on");
+            foreach(string k in new[]{"Lock","Monitor","floats"})
+            {
+                var copy=settings.Copy();
+                copy.Set(k,k=="Lock"?"1":k=="Monitor"?"secondary":"corepair:ram=1,2");
+                Check(!copy.DeviceRow(before,1.5f,out right),"respect "+k);
+            }
+            foreach(bool upgrade in new[]{false,true})
+            {
+                var layout=new WirelessLayout();
+                int scheduled=0,confirmed=0,span=178;
+                var row=before;
+                var saved=distance.ToArray();
+                Action queue=()=>scheduled++;
+                if(!upgrade) layout.Observe(178,72,1.5f,2,0,queue);
+                layout.Observe(89,72,1.5f,1,1,queue);
+                Action resize=()=>{
+                    int width=89+layout.Observe(89,72,1.5f,1,1,queue);
+                    Check(width<span && span-width<=15,"respect snap distance");
+                    var bounds=layout.Content(new Rectangle(3457-width,0,width,72),1.5f);
+                    Check(bounds.Left==3368 && bounds.Right==3457,"mouse hover stays over visible device");
+                    var empty=new Hover.Target{Id=Devices.Wireless,Bounds=bounds};
+                    Hover.SelectDevice(empty,settings.PanelDevices(two),3367);
+                    Check(empty.Device==null,"no hover on removed key");
+                    // Reconstruct free_x at 150%, including rounding to DIPs.
+                    // Only close spaces inside the host's 10-DIP tolerance.
+                    row=new Slot[keys.Length];
+                    int edge=3457;
+                    for(int i=keys.Length-1;i>=0;i--)
+                    {
+                        int w=i==keys.Length-1?width:widths[i];
+                        int want=3460-(int)Math.Round(saved[i]*1.5,MidpointRounding.AwayFromZero);
+                        int end=edge-want<=15?edge:want;
+                        row[i]=new Slot{Key=keys[i],Left=end-w,Right=end};
+                        edge=end-w;
+                    }
+                };
+                Action<Slot> confirm=edge=>{
+                    Check(edge.Key=="wireless" && edge.Right==3457,"clock edge unchanged");
+                    saved=row.Select(s=>(int)Math.Round((3460-s.Right)/1.5,MidpointRounding.AwayFromZero)).ToArray();
+                    span=edge.Width;confirmed++;
+                };
+                layout.Compact(settings,resize,()=>row,confirm);
+                Check(scheduled==1 && span==89 && row[4].Right==row[5].Left && row[0].Left==2559 &&
+                    row.Select(s=>s.Key).SequenceEqual(keys),"gap closed without changing order");
+                int commits=confirmed;
+                layout.Compact(settings,resize,()=>row,confirm);
+                Check(confirmed==commits && layout.Observe(178,72,1.5f,2,0,queue)==0 && scheduled==1,
+                    "no repeated resave or padding on re-enable");
+            }
+            var interrupted=new WirelessLayout();
+            interrupted.Observe(89,72,1.5f,1,1,()=>{});
+            int reads=0;
+            interrupted.Compact(settings,()=>{},()=>reads++==0?before:new Slot[0],edge=>Check(false,"stale host"));
+            Check(interrupted.Observe(89,72,1.5f,1,1,()=>{})==0,"abort clears temporary padding");
+            Console.WriteLine("Wireless layout: hidden keyboard, saved gap, re-enable, lock, other strips and interruption OK.");
         }
 
         private static void SleepTests(Settings cfg,Sample sample,long now)

@@ -51,6 +51,11 @@ namespace CorePair
             return d!=null && d.Id.Length==32 && d.Id.All(Uri.IsHexDigit)?"Battery."+d.Id:"";
         }
         public bool BatterySelected(BatteryDevice d) {return Raw(DeviceSetting(d)).Split(',')[0]!="0";}
+        internal int HiddenDevices
+        {
+            get {return saved.Count(p=>p.Key.StartsWith("Battery.",StringComparison.Ordinal) &&
+                p.Key.Length==40 && p.Value.StartsWith("0,",StringComparison.Ordinal));}
+        }
         public bool BatteryCard(BatteryDevice d)
         {
             var fields=Raw(DeviceSetting(d)).Split(',');

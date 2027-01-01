@@ -29,13 +29,15 @@ namespace CorePair
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int pid);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
         static extern IntPtr SendMessageTimeout(IntPtr window,uint msg,IntPtr sender,ref CopyData data,uint flags,uint timeout,out IntPtr result);
 
         internal sealed class Slot
         {
             public string Key;
-            public int Left,Right;
+            public int Left,Right,Y;
+            public int Width { get {return Right-Left;} }
         }
 
         // Match the source of the draw buffer. A standalone/test copy must
@@ -64,7 +66,14 @@ namespace CorePair
             return bar==IntPtr.Zero?1:Math.Max(96,GetDpiForWindow(bar))/96f;
         }
 
-        private static Slot[] Inspect(int pid,out int snap)
+        internal static bool Idle(IntPtr window,int pid)
+        {
+            int owner;
+            return GetWindowThreadProcessId(window,out owner)!=0 && owner==pid &&
+                GetAsyncKeyState(1)>=0 && GetAsyncKeyState(2)>=0;
+        }
+
+        internal static Slot[] Inspect(int pid,out int snap)
         {
             snap=0;
             var bar=FindWindowEx(IntPtr.Zero,IntPtr.Zero,"Shell_TrayWnd",null);
@@ -86,7 +95,7 @@ namespace CorePair
                     GetWindowText(h,text,128);
                     string name=text.ToString();
                     string key=name.StartsWith(Prefix,StringComparison.Ordinal)?name.Substring(Prefix.Length):"";
-                    row.Add(new Slot{Key=Devices.Index(key)<0?"":key,Left=bounds.Left,Right=bounds.Right});
+                    row.Add(new Slot{Key=Devices.Index(key)<0?"":key,Left=bounds.Left,Right=bounds.Right,Y=(r.Top+r.Bottom)/2});
                 }
             }
             return row.OrderBy(x=>x.Left).ToArray();
@@ -119,11 +128,18 @@ namespace CorePair
             return null;
         }
 
-        private static void Earlier(IntPtr window,string key)
+        // Confirm an already aligned row at its current position. This lets
+        // BatteryHub save its native anchors without moving the mouse.
+        internal static void Keep(IntPtr window,Slot edge)
+        {
+            Send(window,"drop",edge.Key,(edge.Left+edge.Width/2)+"|"+edge.Y);
+        }
+
+        private static void Send(IntPtr window,string command,string key,string args)
         {
             if(Devices.Index(key)<0) throw new InvalidOperationException(Unavailable);
             // Primary monitor origin is 0,0. "*" would move independent copies too.
-            byte[] data=Encoding.UTF8.GetBytes("move|corepair:"+key+"|0,0|-1");
+            byte[] data=Encoding.UTF8.GetBytes(command+"|corepair:"+key+"|"+args);
             var buffer=GCHandle.Alloc(data,GCHandleType.Pinned);
             try
             {
@@ -159,7 +175,7 @@ namespace CorePair
                 int at=expected.IndexOf(key);
                 expected.RemoveAt(at);
                 expected.Insert(at-1,key);
-                Earlier(window,key);
+                Send(window,"move",key,"0,0|-1");
                 var elapsed=Stopwatch.StartNew();
                 do
                 {

@@ -14,7 +14,7 @@ using System.Text.RegularExpressions;
 
 [assembly: AssemblyTitle("CorePair")]
 [assembly: AssemblyDescription("CPU, GPU, ОЗУ, сеть, диски и заряд устройств для BatteryHub")]
-[assembly: AssemblyVersion("2.4.1.0")]
+[assembly: AssemblyVersion("2.4.2.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace CorePair
@@ -79,7 +79,8 @@ namespace CorePair
                 target.WriteArray(0, data, 0, length);
         }
 
-        private static string Draw(string[] p, string key, Settings settings, Sample sample, string hot)
+        private static string Draw(string[] p, string key, Settings settings, Sample sample, string hot,
+                                   WirelessLayout layout, Action schedule)
         {
             // Host: draw <id> <view> <h> <scale> <light> <room> <memory> <colours> <name...>
             // Empty colours, empty names and names with spaces are all legal in v3.1.
@@ -95,16 +96,27 @@ namespace CorePair
             using (var frame = Renderer.Draw(settings, sample, height, scale, p[5] == "1", view, key, out active, hot))
             {
                 if (frame == null) return empty;
-                Transfer(p[7], frame);
+                int devices=key=="wireless" ? settings.PanelDevices(sample.Batteries).Length : 0;
+                int pad=0;
+                if(view==0 && devices>0 && settings.Values && Math.Abs(scale-TaskbarOrder.Scale())<.01f)
+                    pad=layout.Observe(frame.Width,frame.Height,scale,devices,settings.HiddenDevices,schedule);
+                int width=frame.Width+Math.Abs(pad);
+                if(pad==0) Transfer(p[7],frame);
+                else using(var transition=new Bitmap(width,frame.Height,PixelFormat.Format32bppPArgb))
+                {
+                    active.Offset(Math.Max(0,pad),0);
+                    using(var g=Graphics.FromImage(transition)) g.DrawImageUnscaled(frame,Math.Max(0,pad),0);
+                    Transfer(p[7],transition);
+                }
                 int next = settings.Values || key=="wireless" ? settings.Get(0,"Interval") : 0;
                 if (sample.Started == default(DateTime) || (sample.CpuLoad == null &&
                     (settings.Visible & Metrics.CpuLoad) != 0 && (DateTime.UtcNow - sample.Started).TotalMilliseconds < 450))
                     next = Math.Min(500, next);
                 int cells=key=="disks" ? Math.Max(1,settings.PanelVolumes(sample.Volumes).Length) :
-                    key=="wireless" ? Math.Max(1,settings.PanelDevices(sample.Batteries).Length) : 1;
+                    Math.Max(1,devices);
                 string areas=string.Join(",",Enumerable.Range(0,cells).Select(i=>"["+(active.Left+i*frame.Width/cells)+",0,"+
                     (active.Right+i*frame.Width/cells)+","+active.Bottom+"]"));
-                return "{\"drawn\":\"" + key + "\",\"w\":" + frame.Width + ",\"h\":" + frame.Height +
+                return "{\"drawn\":\"" + key + "\",\"w\":" + width + ",\"h\":" + frame.Height +
                        ",\"next\":" + next + ",\"look\":" + settings.Get(Devices.Index(key),"Rows") +
                        ",\"areas\":[" + areas + "],\"backed\":false}";
             }
@@ -116,6 +128,7 @@ namespace CorePair
             var gate = new object();
             bool done=false, light=true;
             int host=0;
+            var layout=new WirelessLayout();
             var positioning=new object();
             Action publish = () => Publish(output, sensors, settings);
             // Changes to the hover background invalidate cached draw frames only.
@@ -182,7 +195,14 @@ namespace CorePair
                 try { sync(); }
                 catch(Exception ex) { Console.Error.WriteLine("Position: "+ex.Message); }
             },null,Timeout.Infinite,Timeout.Infinite))
-            using (var hover=new Hover(snapshot,sensors,()=>Volatile.Read(ref host),()=>Volatile.Read(ref light),redraw))
+            using(var resize=new Timer(_=>{
+                try
+                {
+                    lock(positioning) layout.Compact(Volatile.Read(ref host),snapshot(),redraw);
+                }
+                catch(Exception ex) { Console.Error.WriteLine("Wireless layout: "+ex.Message); }
+            },null,Timeout.Infinite,Timeout.Infinite))
+            using (var hover=new Hover(snapshot,sensors,()=>Volatile.Read(ref host),()=>Volatile.Read(ref light),redraw,layout))
             using (var editor = new Editor(snapshot,sensors.Read,save,hover.Preview,hover.CancelPreview))
             {
                 Action<int> open=tab=>{hover.Reset();editor.Request(tab,light);};
@@ -206,7 +226,8 @@ namespace CorePair
                         int pid=0;
                         try
                         {
-                            reply=Draw(parts,key,snapshot(),sensors.Read(),hover.Hot);
+                            reply=Draw(parts,key,snapshot(),sensors.Read(),hover.Hot,layout,
+                                ()=>resize.Change(500,Timeout.Infinite));
                             if(reply.Contains("\"w\":")) int.TryParse(parts[7].Split('.')[2],out pid);
                         }
                         catch(Exception ex)
@@ -231,6 +252,8 @@ namespace CorePair
                             if(Settings.IsPosition(pair[1]))
                                 settle.Change(450,Timeout.Infinite);
                             if(pair[1].StartsWith("place.",StringComparison.Ordinal)) continue;
+                            if(pair[1]=="ShowWireless" || pair[1]=="Lock" || pair[1]=="Monitor" ||
+                               pair[1]=="floats") layout.Reset();
                             if(Devices.Switches.Contains(pair[1]) && pair.Length==3 && pair[2]=="1")
                             {
                                 reveal=true;
@@ -244,7 +267,7 @@ namespace CorePair
                         lock(gate) { settings.Values=line=="values 1"; publish(); }
                     }
                 }
-                lock(gate) done=true;
+                lock(gate) {done=true; layout.Reset();}
             }
         }
 

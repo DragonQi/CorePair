@@ -295,7 +295,10 @@ namespace CorePair
             catch(IOException ex)
             {
                 int error=ex.HResult & 0xffff;
-                if((error!=32 && error!=33) || attempt>=5) throw;
+                // Rapid place.* replies may leave ReplaceFile reporting
+                // ERROR_UNABLE_TO_REMOVE_REPLACED while both files still exist.
+                bool retryReplace=error==1175 && File.Exists(path) && File.Exists(tmp);
+                if((error!=32 && error!=33 && !retryReplace) || attempt>=5) throw;
                 Thread.Sleep(10 << attempt);
             }
         }
